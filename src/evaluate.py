@@ -147,8 +147,13 @@ def _figures(df, test, meta):
     d24 = test[test.horizon == 24].set_index("target_time").sort_index()
     if len(d24):
         daily = d24.y_true.resample("D").mean()
-        start = daily.rolling(30).mean().idxmax() - pd.Timedelta(days=29)
+        # most polluted 30-day window among those with >= 70% of hours present (the record has gaps)
+        hours = d24.y_true.resample("D").count().reindex(daily.index, fill_value=0)
+        roll_mean = daily.rolling(30, min_periods=1).mean()
+        ok = hours.rolling(30, min_periods=1).sum() >= 0.7 * 30 * 24
+        start = (roll_mean[ok] if ok.any() else roll_mean).idxmax() - pd.Timedelta(days=29)
         win = d24.loc[start:start + pd.Timedelta(days=30)]
+        win = win.reindex(pd.date_range(win.index.min(), win.index.max(), freq="h"))  # break lines at gaps
         fig, ax = plt.subplots(figsize=(10, 4))
         ax.plot(win.index, win.y_true, color="black", lw=1.2, label="Embassy measured")
         ax.plot(win.index, win.pred_cams, color=STYLE["CAMS (raw)"][0], lw=1, ls="-.", label="CAMS (raw)")
