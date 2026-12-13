@@ -1,0 +1,13 @@
+,importance
+Measured 72 h mean,0.07024252969614508
+Hour of day (sin),0.05504357660470134
+CAMS forecast minus recent bias,0.02927650841471352
+Temperature forecast,0.025135773065545663
+Day of year (cos),0.02048876584112842
+Day of year (sin),0.019578477056533306
+Humidity forecast,0.014015568568536852
+CAMS forecast for target hour,0.011395792339946831
+Hour of day (cos),0.010762822202200128
+Wind forecast,0.010558450904398465
+CAMS recent bias (24 h),0.005232778360514612
+Precipitation forecast,0.004748367713510016

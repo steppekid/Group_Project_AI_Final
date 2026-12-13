@@ -12,18 +12,22 @@ FIGURES_DIR = REPORTS_DIR / "figures"
 
 # US Embassy Bishkek monitor (ground truth). Coordinates are approximate (south Bishkek).
 LAT, LON = 42.84, 74.60
-TIMEZONE = "Asia/Bishkek"  # UTC+6, same as the AirNow "Date (LT)" column
+TIMEZONE = "Asia/Bishkek"  # UTC+6 all year (no daylight saving)
+UTC_OFFSET_HOURS = 6
 
 # Open-Meteo CAMS global history starts around August 2022, so this is the usable overlap.
 START_DATE = "2022-08-01"
 END_DATE = None            # None = up to a few days ago
-EMBASSY_YEARS = [2022, 2023, 2024, 2025, 2026]
+# The State Dept. embassy monitoring programme stopped publishing in March 2025, so the
+# embassy series (ground truth) ends there. We scan a little past that to be safe.
+EMBASSY_END = "2025-06-30"
 
 # Chronological split (no shuffling). Everything before VAL_START trains the model,
 # VAL_START..TEST_START is used for early stopping / sanity checks,
 # TEST_START onwards is touched only once, in evaluate.py.
-VAL_START = "2025-01-01"
-TEST_START = "2025-07-01"
+# Test = Jul 2024 .. end of embassy data (includes the 2024/25 heating season).
+VAL_START = "2024-01-01"
+TEST_START = "2024-07-01"
 
 # Forecast horizons (hours ahead) the model is trained and evaluated on.
 HORIZONS = [1, 3, 6, 12, 18, 24, 36, 48, 60, 72]

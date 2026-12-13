@@ -40,15 +40,17 @@ pip install -r requirements.txt
 
 ## Run with real data (3 commands)
 ```bash
-python -m src.data_pipeline    # downloads embassy + Open-Meteo data → data/processed/hourly.csv
+python -m src.data_pipeline    # downloads embassy (AirNow archive) + Open-Meteo data → data/processed/hourly.csv
 python -m src.train            # trains the models → models/
 python -m src.evaluate         # test results → reports/metrics.md, reports/figures/*.png
 ```
 Run all commands from this folder, the one that contains `src/`.
 
-**If the embassy download fails**, download the yearly CSV files for Bishkek by hand from
-https://www.airnow.gov/international/us-embassies-and-consulates/ (Kyrgyzstan → Bishkek, years 2022–2026).
-Put them in `data/raw/embassy/` and run `python -m src.data_pipeline` again. Any file name works.
+**Embassy data source (changed Dec 2026).** The old State Dept. download site (`dosairnowdata.org`) is offline:
+the embassy air-quality programme was shut down in March 2025, so the Bishkek monitor's data ends then.
+The same hourly readings are still in the public AirNow archive (`files.airnowtech.org`, site `417BI1010001`).
+The pipeline reads only the few KB around the Bishkek row of each hourly archive file (HTTP range requests),
+converts UTC to Bishkek time and caches one CSV per month in `data/raw/embassy/`. The first run takes roughly 15–25 minutes.
 
 Downloaded files are cached, so running the scripts a second time skips the download.
 
@@ -57,15 +59,16 @@ Downloaded files are cached, so running the scripts a second time skips the down
 from src.forecast import get_forecast, current_conditions, forecast_summary_for_llm
 from src.aqi import pm25_to_aqi, pm25_to_category, COLORS
 
-fc = get_forecast()                                              # live, next 72 hours
-fc = get_forecast(mode="replay", issue_time="2025-12-20 08:00")  # offline demo from history
+fc = get_forecast(mode="replay", issue_time="2025-01-15 08:00")  # offline demo from history
+fc = get_forecast()                                              # "live": falls back to replay, see below
 ```
 Columns: `time, horizon, pm25, pm25_low, pm25_high, cams_pm25, aqi, category, actual`.
 - `pm25_low` / `pm25_high` are the 10% / 90% band.
 - `actual` holds the measured value in replay mode, and is empty in live mode.
 - `forecast_summary_for_llm(fc)` gives a text version you can put in the chatbot prompt.
-- If live mode fails (for example, no internet), it falls back to replay automatically.
-- For the live demo, use replay on a polluted winter day. It shows the forecast next to what actually happened.
+- **Live mode is not available any more:** the model needs the latest embassy readings, and the monitor stopped
+  publishing in March 2025. `get_forecast(mode="live")` falls back to replay of the latest stored data automatically.
+- For the live demo, use replay on a polluted winter day (e.g. in Dec 2024 – Feb 2025). It shows the forecast next to what actually happened.
 
 `src/aqi.py` holds the US EPA PM2.5 AQI breakpoints (2024 revision). The health advisor should use the same module, so the whole app shares one definition of the categories.
 
@@ -82,7 +85,7 @@ Columns: `time, horizon, pm25, pm25_low, pm25_high, cams_pm25, aqi, category, ac
 | `tools/make_synthetic.py` | **Testing only.** Creates fake data in the real formats |
 
 ## Method summary (for the report)
-- **Ground truth:** hourly PM2.5 from the US Embassy Bishkek monitor, an EPA-approved instrument. Only rows marked "Valid" are kept.
+- **Ground truth:** hourly PM2.5 from the US Embassy Bishkek monitor, an EPA-approved instrument, Aug 2022 – Mar 2025 (the monitor stopped publishing in March 2025). Taken from the AirNow hourly archive; these are the near-real-time values (the archive has no "Valid" QC flag), with negative / missing codes removed.
 - **Inputs:**
   - recent embassy readings
   - the CAMS model estimate from Open-Meteo
@@ -91,7 +94,7 @@ Columns: `time, horizon, pm25, pm25_low, pm25_high, cams_pm25, aqi, category, ac
 - **Two models,** both scikit-learn `HistGradientBoostingRegressor` trained on log(1 + PM2.5), one row per (issue hour, horizon), with horizons from 1 to 72 h:
   - *ML causal:* uses only information known at the time the forecast is made.
   - *ML corrected:* also uses the CAMS and weather values for the target hour, so it learns a local bias correction of CAMS.
-- **Chronological split:** training data ends before 2025, validation covers Jan–Jun 2025, and testing starts July 2025.
+- **Chronological split:** training data ends before 2024, validation covers Jan–Jun 2024, and testing runs from July 2024 to the end of the embassy data (March 2025), which includes the 2024/25 heating season.
   - A 72-hour gap at each boundary keeps target hours from overlapping between sets.
   - The number of boosting rounds is chosen on the validation period, and the model is then refit on training + validation.
   - The test set is used only once, in `evaluate.py`.

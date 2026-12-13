@@ -2,7 +2,7 @@
 
     from src.forecast import get_forecast
     fc = get_forecast()                                   # live, next 72 h
-    fc = get_forecast(mode="replay", issue_time="2025-12-20 08:00")   # offline demo from history
+    fc = get_forecast(mode="replay", issue_time="2025-01-15 08:00")   # offline demo from history
 
 Returns a DataFrame, one row per hour ahead:
     time         target hour (Asia/Bishkek local time)
@@ -16,20 +16,18 @@ Returns a DataFrame, one row per hour ahead:
     actual       measured value (replay mode only, else NaN)
 Attributes: fc.attrs["issue_time"], fc.attrs["mode"], fc.attrs["latest_obs"]
 
-Live mode needs internet. If anything fails it falls back to replay of the latest cached day,
-so the demo never breaks.
+Live mode is currently unavailable: the US Embassy monitor (our ground truth and the source of the
+"recent readings" features) stopped publishing in March 2025. get_forecast(mode="live") therefore
+falls back to replay of the latest stored data, so the demo never breaks. If a live PM2.5 feed for
+Bishkek becomes available again, plug it into _latest_observations().
 """
-import datetime as dt
-import tempfile
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import requests
 
 from src import config as C
 from src.aqi import pm25_to_aqi, pm25_to_category
-from src.data_pipeline import AQ_URL, EMBASSY_URLS, load_embassy
+from src.data_pipeline import AQ_URL
 from src.features import make_supervised
 from src.train import load_meta, load_model, predict
 
@@ -58,7 +56,14 @@ def _predict_from_frame(frame: pd.DataFrame, issue_time: pd.Timestamp, hours: in
     return out.reset_index(drop=True)
 
 
+def _latest_observations() -> pd.Series:
+    """Recent hourly PM2.5 at the embassy site. No live source exists since the monitor stopped
+    publishing in March 2025, so this raises and get_forecast falls back to replay."""
+    raise RuntimeError("no live embassy PM2.5 feed (US Embassy monitor stopped publishing in March 2025)")
+
+
 def _live_frame():
+    obs = _latest_observations()
     params = {"latitude": C.LAT, "longitude": C.LON, "timezone": C.TIMEZONE,
               "past_days": 4, "forecast_days": 4}
     aq = requests.get(AQ_URL, params={**params, "hourly": ",".join(C.AQ_VARS), "domains": "cams_global"},
@@ -67,15 +72,6 @@ def _live_frame():
                       timeout=30).json()["hourly"]
     aq = pd.DataFrame(aq).assign(time=lambda d: pd.to_datetime(d.time)).set_index("time").add_prefix("cams_")
     wx = pd.DataFrame(wx).assign(time=lambda d: pd.to_datetime(d.time)).set_index("time")
-    # latest embassy readings (current-year file)
-    y = dt.date.today().year
-    tmp = Path(tempfile.mkdtemp())
-    for url in EMBASSY_URLS:
-        r = requests.get(url.format(y=y), timeout=30)
-        if r.ok and "Date" in r.text[:500]:
-            (tmp / "live.csv").write_text(r.text, encoding="utf-8")
-            break
-    obs = load_embassy(tmp)
     frame = aq.join(wx, how="outer").join(obs, how="left")
     frame = frame.interpolate(limit=3, limit_area="inside")
     frame["pm25_obs"] = frame["pm25_obs"].where(frame.index <= obs.index.max())
